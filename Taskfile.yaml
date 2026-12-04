@@ -1,0 +1,111 @@
+version: "3"
+
+# Tasks build libdatum_connect and the test provider from CONNECT_RUST,
+# which defaults to the sibling checkout. DATUM_CONNECT_LIBRARY and
+# DATUM_CONNECT_TESTPROVIDER override the files used at runtime.
+
+vars:
+  CONNECT_RUST: '{{.CONNECT_RUST | default (print .ROOT_DIR "/../connect-rust")}}'
+  RUST_TARGET: "{{.CONNECT_RUST}}/target/debug"
+  SHARED_LIB: '{{if eq OS "darwin"}}libdatum_connect.dylib{{else if eq OS "windows"}}datum_connect.dll{{else}}libdatum_connect.so{{end}}'
+  PROVIDER_BIN: '{{if eq OS "windows"}}testprovider.exe{{else}}testprovider{{end}}'
+  LIBRARY: '{{.DATUM_CONNECT_LIBRARY | default (print .RUST_TARGET "/" .SHARED_LIB)}}'
+  TESTPROVIDER: '{{.DATUM_CONNECT_TESTPROVIDER | default (print .RUST_TARGET "/" .PROVIDER_BIN)}}'
+  HEADER: '{{.DATUM_CONNECT_HEADER | default (print .CONNECT_RUST "/datum-connect-ffi/include/datum_connect.h")}}'
+  NOTICE: "{{if .DATUM_CONNECT_NOTICE}}{{.DATUM_CONNECT_NOTICE}}{{else if not .DATUM_CONNECT_LIBRARY}}{{.CONNECT_RUST}}/NOTICE{{end}}"
+  # Runs TypeScript sources directly, with the package resolving to src/.
+  NODE: node --conditions=datum-connect-source
+
+tasks:
+  default:
+    silent: true
+    cmds:
+      - task --list
+
+  deps:
+    desc: Install the dev dependencies
+    sources: [package.json, package-lock.json]
+    generates: [node_modules/.package-lock.json]
+    cmds:
+      - npm ci
+
+  lib:
+    desc: Build libdatum_connect and the test provider in connect-rust
+    dir: "{{.CONNECT_RUST}}"
+    preconditions:
+      - sh: test -f '{{.CONNECT_RUST}}/Cargo.toml'
+        msg: "No connect-rust at {{.CONNECT_RUST}}: set CONNECT_RUST"
+    cmds:
+      - cargo build --locked -p datum-connect-ffi -p datum-connect-conformance
+
+  fmt:
+    desc: Format code
+    deps: [deps]
+    cmds:
+      - npx biome check --write .
+
+  lint:
+    desc: Run Biome and the type checker
+    deps: [deps]
+    cmds:
+      - npm run lint
+      - npm run typecheck
+
+  test:
+    desc: Run the tests against the C library and the test provider
+    deps: [deps, lib]
+    env: &lib-env
+      DATUM_CONNECT_LIBRARY: "{{.LIBRARY}}"
+      DATUM_CONNECT_TESTPROVIDER: "{{.TESTPROVIDER}}"
+      DATUM_CONNECT_HEADER: "{{.HEADER}}"
+    cmds:
+      - '{{.NODE}} --test --test-concurrency=1 {{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}"test/**/*.test.ts"{{end}}'
+
+  build:
+    desc: Compile the package to dist/
+    deps: [deps]
+    cmds:
+      - npm run build
+
+  pack:
+    desc: Pack the package, and this platform's library package, into dist-pack/
+    deps: [build, lib]
+    env:
+      DATUM_CONNECT_LIBRARY: "{{.LIBRARY}}"
+      DATUM_CONNECT_NOTICE: "{{.NOTICE}}"
+    preconditions:
+      - sh: test -n "$DATUM_CONNECT_NOTICE"
+        msg: "Set DATUM_CONNECT_NOTICE to the NOTICE shipped with DATUM_CONNECT_LIBRARY"
+    cmds:
+      - rm -rf dist-pack
+      - npm run pack:staged -- --out dist-pack --library "$DATUM_CONNECT_LIBRARY" --notice "$DATUM_CONNECT_NOTICE"
+
+  test:pack:
+    desc: Test the staged tarballs in a clean consumer project
+    cmds:
+      - npm run test:pack -- dist-pack
+
+  example:probe:
+    desc: Run the probe example (settings from MASQUE_* or .env)
+    deps: [deps, lib]
+    dotenv: [".env"]
+    env: *lib-env
+    cmds:
+      - "{{.NODE}} examples/probe.ts {{.CLI_ARGS}}"
+
+  example:tunnel:
+    desc: Run the tunnel example as root (settings from MASQUE_* or .env; command after --)
+    deps: [deps, lib]
+    dotenv: [".env"]
+    env: *lib-env
+    interactive: true
+    cmds:
+      # Built as you; only the example runs as root, with your environment.
+      - sudo -E "$(command -v node)" --conditions=datum-connect-source examples/tunnel.ts {{if .CLI_ARGS}}-- {{.CLI_ARGS}}{{end}}
+
+  ci:
+    desc: Run local CI checks
+    cmds:
+      - task: lint
+      - task: test
+      - task: build

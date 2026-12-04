@@ -1,0 +1,125 @@
+name: Prepare npm release
+
+on:
+  workflow_dispatch:
+    inputs:
+      connect_rust_tag:
+        description: Published connect-rust release tag
+        type: string
+        required: true
+      connect_rust_commit:
+        description: Full commit SHA pointed to by the connect-rust tag
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  attestations: read
+
+jobs:
+  pack:
+    name: Pack ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64-gnu
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            file: libdatum_connect.so.1
+            ext: tar.gz
+          - platform: linux-arm64-gnu
+            os: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            file: libdatum_connect.so.1
+            ext: tar.gz
+          - platform: darwin-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            file: libdatum_connect.dylib
+            ext: tar.gz
+          - platform: win32-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            file: datum_connect.dll
+            ext: zip
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Verify the upstream release archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUST_TAG: ${{ inputs.connect_rust_tag }}
+          RUST_COMMIT: ${{ inputs.connect_rust_commit }}
+          TARGET: ${{ matrix.target }}
+          EXT: ${{ matrix.ext }}
+        run: |
+          repo=datum-cloud/connect-rust
+          [[ "$RUST_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[[:alnum:].-]+)?$ ]]
+          [[ "$RUST_COMMIT" =~ ^[a-f0-9]{40}$ ]]
+          refs=$(git ls-remote --exit-code "https://github.com/$repo.git" \
+            "refs/tags/$RUST_TAG" "refs/tags/$RUST_TAG^{}")
+          commit=$(awk '$2 ~ /\^\{\}$/ { peeled=$1 } NR == 1 { initial=$1 }
+            END { print (peeled ? peeled : initial) }' <<< "$refs")
+          test "$commit" = "$RUST_COMMIT"
+          test "$(gh release view "$RUST_TAG" --repo "$repo" --json isDraft --jq .isDraft)" = false
+
+          base="libdatum_connect-$RUST_TAG-$TARGET"
+          archive="$base.$EXT"
+          checksums="libdatum_connect-$RUST_TAG-SHA256SUMS"
+          cd "$RUNNER_TEMP"
+          gh release download "$RUST_TAG" --repo "$repo" --pattern "$archive" --pattern "$checksums"
+          awk -v name="$archive" '$2 == name { print }' "$checksums" > datum-checksum.txt
+          test "$(wc -l < datum-checksum.txt | tr -d '[:space:]')" = 1
+          if [ "$RUNNER_OS" = macOS ]; then
+            shasum -a 256 -c datum-checksum.txt
+          else
+            sha256sum -c datum-checksum.txt
+          fi
+          gh attestation verify "$archive" --repo "$repo" \
+            --signer-workflow "$repo/.github/workflows/release.yaml" --source-digest "$RUST_COMMIT"
+
+          mkdir datum-native
+          if [ "$EXT" = zip ]; then
+            7z x "$archive" -odatum-native >/dev/null
+          else
+            tar -xzf "$archive" -C datum-native
+          fi
+          echo "DATUM_NATIVE_DIR=$RUNNER_TEMP/datum-native/$base" >> "$GITHUB_ENV"
+
+      - name: Stage and test the npm tarballs
+        env:
+          LIBRARY: ${{ matrix.file }}
+          RUST_TAG: ${{ inputs.connect_rust_tag }}
+        run: |
+          npm ci
+          npm audit
+          npm run build
+          npm run pack:staged -- --out dist-pack \
+            --library "$DATUM_NATIVE_DIR/lib/$LIBRARY" --notice "$DATUM_NATIVE_DIR/NOTICE"
+          npm run test:pack -- dist-pack --sdk-version "${RUST_TAG#v}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-release-${{ matrix.platform }}
+          path: dist-pack/*-${{ matrix.platform }}-*.tgz
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.platform == 'linux-x64-gnu'
+        with:
+          name: npm-release-sdk
+          path: dist-pack/datum-cloud-connect-[0-9]*.tgz
+          if-no-files-found: error

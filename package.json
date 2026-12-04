@@ -1,0 +1,62 @@
+{
+  "name": "@datum-cloud/connect",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Datum Connect SDK for Node.js: private access to a Datum Galactic VPC over MASQUE",
+  "license": "Apache-2.0",
+  "author": "Datum Cloud, Inc.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/datum-cloud/connect-node.git"
+  },
+  "keywords": [
+    "datum",
+    "masque",
+    "connect-ip",
+    "vpn",
+    "gvpc"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": ">=22.18"
+    }
+  },
+  "exports": {
+    ".": {
+      "datum-connect-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "prebuild": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "biome check .",
+    "fmt": "biome check --write .",
+    "prepack": "node -e \"console.error('Use npm run pack:staged or task pack.'); process.exit(1)\"",
+    "pack:staged": "node scripts/pack.ts",
+    "test:pack": "node scripts/test-pack.ts",
+    "test": "node --conditions=datum-connect-source --test --test-concurrency=1 \"test/**/*.test.ts\""
+  },
+  "dependencies": {
+    "koffi": "3.4.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@types/node": "22.20.7",
+    "typescript": "7.0.2"
+  }
+}

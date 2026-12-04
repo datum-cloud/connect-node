@@ -15,7 +15,7 @@ concurrency:
 
 env:
   # renovate: datasource=github-releases depName=go-task/task
-  TASK_VERSION: "3.53.1"
+  TASK_VERSION: "3.55.0"
   CARGO_TERM_COLOR: always
   # The C library, header and test provider must come from the same revision.
   CONNECT_RUST_REF: b0d2fe58f4cedaf0c9d9c2e8df37da9d6439d937

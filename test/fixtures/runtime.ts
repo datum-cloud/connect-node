@@ -179,12 +179,16 @@ const scenarios: Record<string, () => Promise<void>> = {
   async 'keeps-process-alive'() {
     const dev = new PacketDevice(() => {});
     const client = new Client(config, new StaticSource(String(hello.token)));
+    const ended = waitFor(client, (e) => e.state === 'down');
     client.on('event', (e) => {
       console.log(e.state);
       if (e.state === 'up') client.stop();
     });
     client.start(dev);
     // Nothing else keeps the process alive: it must not exit before 'down'.
+    await ended;
+    await client.close();
+    dev.close();
   },
 
   // An unref'd client lets the process exit while it runs.

@@ -14,8 +14,13 @@
 // released the previous one, so the second transport can take up to a
 // minute to come up; the client retries, for up to --connect-within seconds.
 //
+// The target must be inside the routes the provider assigned: the client
+// drops a packet to any other address without sending it. The probe checks
+// the target against those routes before it sends anything.
+//
 // It exits 0 when every transport it tried got at least one reply, 1 when
-// one got none or never came up, and 2 for bad flags or configuration.
+// one got none or never came up, and 2 for bad flags or configuration,
+// including a target outside the assigned routes.
 //
 //   task example:probe -- --authority masque.example.net --to 2001:db8:ff::1
 
@@ -34,12 +39,14 @@ import {
 } from '@datum-cloud/connect';
 import { EXIT_CONFIG, initLogging, type Log, parseFlags, SHARED_HELP, settings, UsageError } from './common.ts';
 import { echoReplySequence, echoRequest, ipv6Bytes } from './icmpv6.ts';
+import { outsideRoutes } from './routes.ts';
 
 const USAGE = `usage: probe.ts [flags]
 
 Ping a gVPC address through the tunnel, once per transport.
 ${SHARED_HELP}
-  --to ADDRESS            unscoped hexadecimal IPv6 address to ping ($MASQUE_PROBE_TO)
+  --to ADDRESS            unscoped hexadecimal IPv6 address to ping, inside the
+                          routes the provider assigns ($MASQUE_PROBE_TO)
   --count N               echo requests per transport, 1 to 65536 (default 5)
   --interval SECONDS      seconds between requests (default 0.2)
   --connect-within SECS   seconds to wait for each tunnel (default 90)
@@ -108,6 +115,12 @@ async function main(): Promise<number> {
       ok &&= got > 0;
     }
     return ok ? 0 : 1;
+  } catch (e) {
+    if (e instanceof UsageError) {
+      process.stderr.write(`probe: ${e.message}\n`);
+      return EXIT_CONFIG;
+    }
+    throw e;
   } finally {
     s.credential.close();
   }
@@ -160,6 +173,10 @@ async function probe(config: Config, credential: CredentialSource, opts: Options
       log.error(`${config.http}: expected an unscoped IPv6 assignment, got ${up.network.address}`);
       return 0;
     }
+    // The client drops a packet outside the assigned routes and only counts
+    // it in stats.dropped, which would look like a target that never answers.
+    const outside = outsideRoutes(opts.toText, up.network.routes);
+    if (outside) throw new UsageError(`--to ${outside}`);
     for (let sequence = 0; sequence < opts.count; sequence++) {
       sent = sequence + 1;
       dev.send(echoRequest(assigned, opts.to, ident, sequence));

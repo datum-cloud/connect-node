@@ -160,7 +160,7 @@ export class Client extends EventEmitter<ClientEvents> {
    */
   get config(): Readonly<Config> {
     const ca = this.#config.rootCAs;
-    return ca instanceof Uint8Array ? Object.freeze({ ...this.#config, rootCAs: new Uint8Array(ca) }) : this.#config;
+    return ArrayBuffer.isView(ca) ? Object.freeze({ ...this.#config, rootCAs: new Uint8Array(ca) }) : this.#config;
   }
 
   // Lifecycle.
@@ -507,7 +507,7 @@ export class Client extends EventEmitter<ClientEvents> {
 function snapshot(config: Config): Readonly<Config> {
   const copy = { ...config };
   if (copy.backoff) copy.backoff = Object.freeze({ ...copy.backoff });
-  if (copy.rootCAs instanceof Uint8Array) copy.rootCAs = new Uint8Array(copy.rootCAs);
+  if (ArrayBuffer.isView(copy.rootCAs)) copy.rootCAs = new Uint8Array(copy.rootCAs);
   return Object.freeze(copy);
 }
 

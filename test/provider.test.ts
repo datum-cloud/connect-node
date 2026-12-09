@@ -122,7 +122,7 @@ describe('provider', { skip: noProvider }, () => {
     assert.deepEqual(again.backoff, { initial: 50, max: 400 });
     assert.deepEqual(again.rootCAs, want);
     assert.equal(again.vpc, provider.vpc);
-    // The C library was given the same settings: the CA still verifies.
+    // The client still connects with the CA it was created with.
     await c.rec.waitState('up');
   });
 

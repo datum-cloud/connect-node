@@ -53,6 +53,16 @@ consumer_dir="$(mktemp -d)"
 
 The compiled package targets Node.js 22.12 or later. It ships one ESM build with TypeScript declarations and supports Node's synchronous `require()` of ESM. For TypeScript, install `@types/node`, use `module: "NodeNext"` and `moduleResolution: "NodeNext"`, and include `types: ["node"]` in your compiler options.
 
+### Platform packages before publication
+
+The SDK package names each platform package as an optional dependency, pinned to its exact version, even in a pack built before those packages are on npm. The release publishes the same SDK tarball its checks install, and it publishes the platform packages first, so the names must already be there.
+
+Until a platform package is published, npm skips it without a warning and the SDK installs with no native library. The first SDK call then throws a `LibraryError` that lists the ways to supply the library:
+
+- set `DATUM_CONNECT_LIBRARY` to the path of the library file;
+- install the native tarball for your platform next to the SDK tarball, as above;
+- put `libdatum_connect.so.2`, `libdatum_connect.dylib` or `datum_connect.dll` on the system library path.
+
 ## Platform support
 
 | Platform package target         | Packet I/O | `Network.apply()` and the TUN example         |

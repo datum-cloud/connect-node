@@ -99,12 +99,12 @@ export interface InitOptions {
  * Sets the library's options. Call it before anything else, or not at all.
  *
  * Throws `AlreadyRunningError` once the library has started, and
- * `InvalidArgumentError` for more than 256 worker threads.
+ * `InvalidArgumentError` unless `workerThreads` is an integer from 0 to 256.
  */
 export function init(options: InitOptions = {}): void {
   const workerThreads = options.workerThreads ?? 0;
-  if (!Number.isInteger(workerThreads) || workerThreads < 0) {
-    throw new InvalidArgumentError('workerThreads must be an integer of 0 or more');
+  if (!Number.isInteger(workerThreads) || workerThreads < 0 || workerThreads > 256) {
+    throw new InvalidArgumentError('workerThreads must be an integer from 0 to 256');
   }
   check(call('datum_connect_init', { size: koffi.sizeof(InitOptionsStruct), worker_threads: workerThreads }));
 }

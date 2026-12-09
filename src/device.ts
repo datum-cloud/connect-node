@@ -68,7 +68,9 @@ export class Device {
    * set non-blocking, which also affects the caller's. Unix only.
    */
   static fromFd(fd: number): Device {
-    if (!Number.isInteger(fd) || fd < 0) throw new InvalidArgumentError('fd must be a file descriptor');
+    if (!Number.isInteger(fd) || fd < 0 || fd > 2147483647) {
+      throw new InvalidArgumentError('fd must be an integer from 0 to 2147483647');
+    }
     const out = [null];
     check(call('datum_connect_device_from_fd', fd, out));
     return new Device(deviceKey, out[0]);

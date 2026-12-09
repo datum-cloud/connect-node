@@ -58,7 +58,7 @@ describe('runtime', { skip: noProvider }, () => {
   });
   afterEach(() => provider.close());
 
-  for (const name of ['busy-main-thread', 'one-worker-thread', 'close-under-load', 'no-callback-leak']) {
+  for (const name of ['exchange', 'busy-main-thread', 'one-worker-thread', 'close-under-load', 'no-callback-leak']) {
     test(name, async () => {
       const r = await scenario(provider, name);
       assert.equal(r.status, 0, r.stdout + r.stderr);

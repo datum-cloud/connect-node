@@ -15,9 +15,9 @@ import {
   type CredentialSource,
   GrantSource,
   grantVpc,
+  type HttpMode,
   type LogLevel,
   setLogger,
-  type TransportMode,
 } from '@datum-cloud/connect';
 
 /** Exit code for bad flags or configuration, the same in every example. */
@@ -172,7 +172,7 @@ export async function settings(flags: SharedFlags): Promise<Settings> {
   const config: Config = {
     authority: flags.authority,
     vpc,
-    transport: transport as TransportMode,
+    http: transport as HttpMode,
     h3Retry,
   };
   if (flags.endpoint) config.endpoint = flags.endpoint;

@@ -10,7 +10,7 @@ import koffi, { type LibraryHandle } from 'koffi';
 import { LibraryError } from '../errors.ts';
 
 /** The C ABI this package is written against: `DATUM_CONNECT_ABI_VERSION`. */
-export const ABI_VERSION = 1;
+export const ABI_VERSION = 2;
 
 /** The glibc the released Linux library needs at least. */
 const GLIBC_FLOOR = '2.35';
@@ -61,10 +61,10 @@ function fromPlatformPackage(): string | undefined {
 }
 
 /**
- * Opens the library, checks its ABI, and binds its symbols. The caller
- * caches the bindings once a candidate passes every check.
+ * Opens the library, checks that its ABI is `abi`, and binds its symbols.
+ * The caller caches the bindings once a candidate passes every check.
  */
-export function loadLibrary<T>(bind: (lib: LibraryHandle) => T): T {
+export function loadLibrary<T>(bind: (lib: LibraryHandle) => T, abi: number = ABI_VERSION): T {
   const tried: string[] = [];
   const candidates: string[] = [];
   const fromEnv = process.env.DATUM_CONNECT_LIBRARY;
@@ -79,8 +79,8 @@ export function loadLibrary<T>(bind: (lib: LibraryHandle) => T): T {
     let lib: LibraryHandle | undefined;
     try {
       lib = koffi.load(path);
-      const abi = lib.func('uint32_t datum_connect_abi_version()')() as number;
-      if (abi !== ABI_VERSION) throw new Error(`C ABI version ${abi}; this package needs ${ABI_VERSION}`);
+      const found = lib.func('uint32_t datum_connect_abi_version()')() as number;
+      if (found !== abi) throw new Error(`C ABI version ${found}; this package needs ${abi}`);
       return bind(lib);
     } catch (e) {
       tried.push(`${path}: ${e instanceof Error ? e.message : String(e)}`);

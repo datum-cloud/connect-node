@@ -4,7 +4,7 @@
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 ![Status](https://img.shields.io/badge/status-pre--release-orange)
 
-The Datum Connect SDK for Node.js, in TypeScript. It meets the [Datum Connect SDK contract](https://github.com/datum-cloud/enhancements/blob/main/enhancements/networking/connectors/sdks/contract.md), version 0.1.
+The Datum Connect SDK for Node.js, in TypeScript. It meets the [Datum Connect SDK contract](https://github.com/datum-cloud/enhancements/blob/main/enhancements/networking/connectors/sdks/contract.md), version 0.2.
 
 The SDK connects an application or a device outside Datum's platform to a Galactic VPC (gVPC) through a MASQUE CONNECT-IP tunnel (RFC 9484), over HTTP/3 with fallback to HTTP/2. It keeps the tunnel up, reports its state, and hands the caller the network to apply.
 
@@ -20,7 +20,7 @@ Use Node.js 22.18 or later for the repository's TypeScript scripts. Install npm,
 ```sh
 git clone https://github.com/datum-cloud/connect-node.git
 git clone https://github.com/datum-cloud/connect-rust.git
-git -C connect-rust checkout --detach b0d2fe58f4cedaf0c9d9c2e8df37da9d6439d937
+git -C connect-rust checkout --detach 00e1c052b76a5672c7f1be03b06eb97c9db23239
 cd connect-node
 task ci
 ```
@@ -62,7 +62,7 @@ The compiled package targets Node.js 22.12 or later. It ships one ESM build with
 | macOS arm64                     | Yes        | Configure the host network separately         |
 | Windows x64                     | Yes        | Configure the host network separately         |
 
-The table lists the planned package targets and native API capabilities. Release artifacts need to pass a clean install and load check on each target before npm publication. The package requires C ABI version 1. Set `DATUM_CONNECT_LIBRARY` to select an explicit compatible library. Otherwise it checks the matching installed platform package and then the system library path for `libdatum_connect.so.1`, `libdatum_connect.dylib`, or `datum_connect.dll`. Builds for other targets, including musl Linux or Intel macOS, need a compatible native library supplied by the application.
+The table lists the planned package targets and native API capabilities. Release artifacts need to pass a clean install and load check on each target before npm publication. The package requires C ABI version 2, and reports a library with another ABI version as a `LibraryError`. Set `DATUM_CONNECT_LIBRARY` to select an explicit compatible library. Otherwise it checks the matching installed platform package and then the system library path for `libdatum_connect.so.2`, `libdatum_connect.dylib`, or `datum_connect.dll`. Builds for other targets, including musl Linux or Intel macOS, need a compatible native library supplied by the application.
 
 Use the SDK from one JavaScript thread per process, either the main thread or one worker. Packet callbacks run on that thread and can stall a native runtime worker, so keep the callbacks brief. The packet device is suitable for diagnostic probes and low-volume packet I/O.
 
@@ -126,7 +126,7 @@ For complete programs and flags, see the [examples guide](https://github.com/dat
 | Events               | `Event` with `state`, `network`, `path` and `error`, from `client.on('event', handler)` or `for await (const e of client.events())`                                                                                                                                                                            |
 | Snapshots            | `client.state`, `client.network`, `client.stats`                                                                                                                                                                                                                                                               |
 | Network, Path, Stats | Frozen objects; `Prefix` for prefixes, strings for addresses; `network.apply(ifname)` configures an interface                                                                                                                                                                                                  |
-| Configuration        | `Config`: `authority`, `vpc`, `endpoint`, `serverName`, `rootCAs`, `transport`, `h3Retry`, `dialTimeout`, `backoff`, durations in milliseconds                                                                                                                                                                 |
+| Configuration        | `Config`: `authority`, `vpc`, `endpoint`, `serverName`, `rootCAs`, `http`, `h3Retry`, `dialTimeout`, `backoff`, durations in milliseconds                                                                                                                                                                      |
 | Credential           | `new Credential(token)`: `equals` compares tokens in constant time; `String`, `JSON.stringify` and `util.inspect` hide the token                                                                                                                                                                               |
 | Credential sources   | `StaticSource`, `FileSource`, `EnvSource`, `GrantSource.file`, `GrantSource.env`, `CallbackSource`; `grantVpc(path)` reads a grant's VPC                                                                                                                                                                       |
 | Devices              | `Device.tun({ name, mtu })`, `Device.fromFd(fd)`, `new PacketDevice(onPacket, { queue })` with `send(packet)`                                                                                                                                                                                                  |

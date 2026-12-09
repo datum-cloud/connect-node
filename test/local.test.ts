@@ -23,7 +23,7 @@ import {
   Stats,
   ZERO_TIMEOUT_ONLY,
 } from '../src/ffi/lib.ts';
-import { ABI_VERSION, libraryFileName } from '../src/ffi/load.ts';
+import { ABI_VERSION, libraryFileName, loadLibrary } from '../src/ffi/load.ts';
 import {
   AlreadyRunningError,
   Client,
@@ -40,6 +40,7 @@ import {
   InvalidArgumentError,
   InvalidConfigError,
   isTerminal,
+  LibraryError,
   NotRunningError,
   PacketDevice,
   ProviderStatusError,
@@ -57,15 +58,26 @@ afterEach(closeAll);
 const CONFIG: Config = { authority: 'a.example', vpc: 'ns/vpc' };
 
 test('versions', () => {
-  assert.equal(contractVersion(), '0.1');
+  assert.equal(contractVersion(), '0.2');
   assert.ok(sdkVersion());
   assert.equal(call('datum_connect_abi_version'), ABI_VERSION);
 });
 
 test('the library file names', () => {
-  assert.equal(libraryFileName('linux'), 'libdatum_connect.so.1');
+  assert.equal(libraryFileName('linux'), 'libdatum_connect.so.2');
   assert.equal(libraryFileName('darwin'), 'libdatum_connect.dylib');
   assert.equal(libraryFileName('win32'), 'datum_connect.dll');
+});
+
+test('a library with another C ABI version is refused', () => {
+  const found = call('datum_connect_abi_version');
+  assert.throws(
+    () => loadLibrary(() => assert.fail('bound a library with another ABI'), ABI_VERSION + 1),
+    (e) =>
+      e instanceof LibraryError &&
+      e.message.includes(`C ABI version ${found}; this package needs ${ABI_VERSION + 1}`) &&
+      e.message.includes('DATUM_CONNECT_LIBRARY'),
+  );
 });
 
 test('two SDK copies can register and use their FFI types in one process', async () => {
@@ -109,10 +121,10 @@ describe('CORE-01 MASQUE-01: an invalid configuration', () => {
     );
   });
 
-  test('an unknown transport', () => {
+  test('an unknown HTTP mode', () => {
     const source = track(new StaticSource('t'));
-    for (const transport of ['h4', 'toString', '__proto__']) {
-      assert.throws(() => new Client({ ...CONFIG, transport: transport as 'h3' }, source), InvalidConfigError);
+    for (const http of ['h4', 'toString', '__proto__']) {
+      assert.throws(() => new Client({ ...CONFIG, http: http as 'h3' }, source), InvalidConfigError);
     }
   });
 });

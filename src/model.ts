@@ -54,9 +54,9 @@ export function isForwarding(state: State): boolean {
 export type Transport = 'h3' | 'h2';
 
 /** Which HTTP versions the client may use: HTTP/3 falling back to HTTP/2 (the default), or one only. */
-export type TransportMode = 'auto' | 'h3' | 'h2';
+export type HttpMode = 'auto' | 'h3' | 'h2';
 
-const MODE_CODES: Readonly<Record<TransportMode, number>> = { auto: 0, h3: 1, h2: 2 };
+const MODE_CODES: Readonly<Record<HttpMode, number>> = { auto: 0, h3: 1, h2: 2 };
 
 function transportOf(code: number): Transport | undefined {
   return code === 1 ? 'h3' : code === 2 ? 'h2' : undefined;
@@ -83,8 +83,8 @@ export interface Config {
   /** PEM certificates that verify the provider, instead of the system's trust store. */
   rootCAs?: string | Uint8Array;
   /** Which HTTP versions to use. Default `'auto'`. */
-  transport?: TransportMode;
-  /** How long a tunnel on HTTP/2 waits before trying to move back to HTTP/3. `null` never moves back. Default 30000. */
+  http?: HttpMode;
+  /** How long a tunnel on HTTP/2 waits before trying to move back to HTTP/3. `null` or 0 never moves back. Default 30000. */
   h3Retry?: number | null;
   /** How long one connection attempt may take. Default 15000. */
   dialTimeout?: number;
@@ -116,10 +116,10 @@ export function buildConfig(config: Config): Ptr {
     if (config.serverName) setString('datum_connect_config_set_server_name', cfg, config.serverName);
     if (config.rootCAs && config.rootCAs.length > 0)
       setString('datum_connect_config_set_root_ca_pem', cfg, config.rootCAs);
-    const mode = config.transport ?? 'auto';
+    const mode = config.http ?? 'auto';
     if (!Object.hasOwn(MODE_CODES, mode))
-      throw new InvalidConfigError(`transport must be auto, h3 or h2, not ${String(mode)}`);
-    check(call('datum_connect_config_set_transport', cfg, MODE_CODES[mode]));
+      throw new InvalidConfigError(`http must be auto, h3 or h2, not ${String(mode)}`);
+    check(call('datum_connect_config_set_http', cfg, MODE_CODES[mode]));
     const h3Retry = config.h3Retry === undefined ? 30_000 : config.h3Retry === null ? 0 : ms(config.h3Retry, 'h3Retry');
     check(call('datum_connect_config_set_h3_retry_ms', cfg, h3Retry));
     check(call('datum_connect_config_set_dial_timeout_ms', cfg, ms(config.dialTimeout ?? 15_000, 'dialTimeout')));

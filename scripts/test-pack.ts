@@ -61,7 +61,7 @@ try {
 const version = sdk.sdkVersion();
 assert.ok(version.length > 0);
 if (${expectedVersion}) assert.equal(version, ${expectedVersion});
-assert.equal(sdk.contractVersion(), '0.1');
+assert.equal(sdk.contractVersion(), '0.2');
 console.log(process.version, version, sdk.contractVersion());`;
   const run = (args: string[]) =>
     execFileSync(values.node ?? process.execPath, args, { cwd: consumer, env, stdio: 'inherit' });

@@ -159,7 +159,7 @@ Run `task` from this directory. `task --list` shows every task. The tests need c
 | `task lint`           | Biome and `tsc`                                                                                     |
 | `task build`          | Compiles `src/` to `dist/`                                                                          |
 | `task pack`           | Packs the package and this platform's library package into `dist-pack/`                             |
-| `task test:pack`      | Installs and checks the staged packages in a clean project                                          |
+| `task test:pack`      | Installs the staged packages in a clean project and exchanges a packet with the test provider       |
 | `task example:probe`  | The probe example, with settings from `.env`                                                        |
 | `task example:tunnel` | The tunnel example as root, with settings from `.env`; a command after `--` runs through the tunnel |
 

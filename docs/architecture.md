@@ -228,7 +228,7 @@ A Linux release archive holds the library as `lib/libdatum_connect.so.2`, with `
 
 Alpine (musl), Intel macOS, Windows on arm64 and FreeBSD are outside the initial package matrix. On those platforms the package throws `LibraryError`, naming `DATUM_CONNECT_LIBRARY` as the way out. Android and iOS are out of scope: Node.js isn't how apps reach a VPN framework there.
 
-The [release preparation workflow](../.github/workflows/release.yaml) takes a connect-rust release tag and its expected commit. It verifies the upstream asset checksums and provenance, assembles one SDK tarball and a native tarball for each target, and checks the packages on their target runners. The SDK manifest pins each optional platform dependency to its own exact version. `sdkVersion()` reports the native library's version, and `package.json` reports the Node.js package version.
+The [release preparation workflow](../.github/workflows/release.yaml) takes a connect-rust release tag and its expected commit. It verifies the upstream asset checksums and provenance, assembles one SDK tarball and a native tarball for each target, and checks the packages on their target runners. The check installs the tarballs in a clean project and, with the test provider built from the tag's commit, exchanges a packet through the packaged library and shuts the client down. The SDK manifest pins each optional platform dependency to its own exact version. `sdkVersion()` reports the native library's version, and `package.json` reports the Node.js package version.
 
 Publish the platform packages before the matching SDK package. The first publication requires upstream release assets, npm scope access, and a confirmed registry-only install with optional dependencies enabled. `task pack` provides an evaluation path using the pinned source build. It stages and packs the SDK and local platform package with the native license notices.
 
@@ -258,6 +258,7 @@ Scenarios that need provider controls the `testprovider` binary doesn't expose (
 - **Close under load.** Five times, close a client while a timer floods packets and network changes and the library logs at `trace`. It resolves, and nothing deadlocks.
 - **Leaks.** Creating and closing 9,000 clients and 9,000 packet devices, more than koffi's 8,192 registered callbacks, succeeds, so every callback is unregistered.
 - **Process lifetime.** A started client keeps the process alive until its run ends, and an `unref()`ed one lets it exit, with status 0, while the client runs.
+- **Packet exchange and shutdown.** A client comes up, sends one packet, gets the provider's echo with its addresses swapped, and closes with its device. The process then exits by itself with status 0. `scripts/test-pack.ts` runs the same scenario from a clean project that installs the packed tarballs, so the check also covers the packaged native library.
 
 The provider tests cover restart on the same device (CORE-18, DEV-03), aborting `run` while up, closing a client while it is in use, and `events()` before the first start.
 

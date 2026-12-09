@@ -102,6 +102,8 @@ jobs:
 
       - name: Test the compiled package on the exact Node.js floor
         if: matrix.platform == 'linux-x64-gnu'
+        env:
+          DATUM_CONNECT_TESTPROVIDER: ${{ github.workspace }}/connect-rust/target/debug/testprovider
         run: |
           node_min=$(npm exec --yes --package=node@22.12.0 -- node -p 'process.execPath')
           npm run test:pack -- dist-pack --node "$node_min"

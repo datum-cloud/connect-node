@@ -13,7 +13,7 @@ The [SDK quickstart](../README.md#join-a-vpc-on-linux) shows how to construct a 
 
 ## Run
 
-From the repository root, use the [source setup](../README.md#evaluate-from-source) with Node.js 22.18 or later. Copy `.env.example` to `.env` and fill it in. The tasks read `.env`, and the examples can also read their `MASQUE_*` settings from the environment. Use the ignored `.local/` directory for grants and the provider CA.
+From the repository root, use the [source setup](../README.md#evaluate-from-source) with Node.js 22.18 or later. Copy `.env.example` to `.env` and fill it in. The tasks read `.env`, and the examples can also read their `MASQUE_*` settings from the environment. Use the ignored `.local/` directory for keys, tokens, grants and the provider CA. Customers get access as [Get access through Connect](#get-access-through-connect) describes. The [operator steps](#get-a-grant-from-the-cell-operators-only) run inside a cell.
 
 ```sh
 task example:probe                                  # ping MASQUE_PROBE_TO on h3, then h2
@@ -62,9 +62,146 @@ Connection settings can come from the environment. Run either example with `--he
 
 The SDK always verifies the provider's certificate, so there is no flag to skip verification.
 
+## Get access through Connect
+
+Customers get access to a VPC through Connect, Datum's API for attaching a client to a project network. You authorize a key of your own on a managed gateway, read where the gateway is from the binding's status, and sign a short-lived token with the key. Nobody issues you a credential, and the private key never leaves your machine.
+
+The Connect API is in preview. Its resources are in the `connect.datumapis.com/v1alpha1` API group and can change before a stable release. The steps below create them with `datumctl apply -f <file>` in your project. You need a Network in the project and permission to create Connect resources there.
+
+### 1. Create a Connector key
+
+A Connector key is an Ed25519 key pair. Generate one with OpenSSL and print its public key as hex:
+
+```sh
+(
+  umask 077
+  mkdir -p .local
+  openssl genpkey -algorithm ed25519 -out .local/connector-key.pem
+)
+openssl pkey -in .local/connector-key.pem -pubout -outform DER | tail -c 32 | xxd -p -c 32
+```
+
+The second command prints 64 hex characters, the last 32 bytes of the DER public key. That is the key ID the Connector publishes. `.local/connector-key.pem` holds the private key. Keep it out of logs and version control.
+
+### 2. Create a Connector, a ConnectGateway and a ConnectNetworkBinding
+
+The Connector publishes the public key. Set `spec.publicKey` to the hex from step 1, and `spec.classRef` to a ConnectorClass whose `spec.transports` include `masque-v1`:
+
+```yaml
+apiVersion: connect.datumapis.com/v1alpha1
+kind: Connector
+metadata:
+  name: example-client
+  namespace: default
+spec:
+  classRef: <connector class>
+  publicKey: <64 hex characters from step 1>
+```
+
+The ConnectGateway is the managed gateway the client dials. Skip it if the project already has one. A managed gateway sets `spec.contractVersion` to `managed-network-v1`, and `spec.placement.locationSelector` selects the Locations where it runs:
+
+```yaml
+apiVersion: connect.datumapis.com/v1alpha1
+kind: ConnectGateway
+metadata:
+  name: example-gateway
+  namespace: default
+spec:
+  contractVersion: managed-network-v1
+  placement:
+    locationSelector:
+      matchLabels:
+        <location label>: <value>
+```
+
+The ConnectNetworkBinding attaches the Connector to the gateway for one Network. Its three references can't change later. To move the Connector to another Network, delete the binding and create a new one:
+
+```yaml
+apiVersion: connect.datumapis.com/v1alpha1
+kind: ConnectNetworkBinding
+metadata:
+  name: example-client
+  namespace: default
+spec:
+  networkRef: <network>
+  gatewayRef: example-gateway
+  connectorRef: example-client
+```
+
+The gateway admits the Connector only when a connection policy in the project allows that Connector on that gateway and Network. If the binding doesn't become ready, read its `Ready` condition for the reason.
+
+### 3. Read the binding's transport
+
+Once the binding's `Ready` condition is `True`, `status.transport` says where to connect. It holds no credential. Read it with `datumctl get connectnetworkbindings example-client -o yaml`:
+
+```yaml
+status:
+  transport:
+    type: masque.connect.datum.net/v1
+    authority: gateway.example.com
+    vpcSelector: <namespace>/<vpc>
+    transports:
+      - h3
+      - h2
+```
+
+Map the fields to the examples' settings:
+
+| Field         | Setting                                                              |
+| ------------- | -------------------------------------------------------------------- |
+| `authority`   | `MASQUE_AUTHORITY`. The examples dial it on port 443 by default      |
+| `vpcSelector` | `MASQUE_VPC`, exactly as written                                     |
+| `transports`  | The transports the gateway offers. Keep `MASQUE_TRANSPORT` at `auto` |
+
+The gateway presents a certificate for its hostname, so leave `MASQUE_CA_FILE` and `MASQUE_SERVER_NAME` unset.
+
+### 4. Sign a token with the Connector key
+
+The gateway accepts a `dck1` token signed with the Connector key. Galactic defines the format in [Authorized keys](https://github.com/datum-cloud/galactic/blob/main/docs/edge/masque-authority.md#authorized-keys). A token names the key, the VPC and the gateway's hostname, and is valid for at most 300 seconds. It only opens the session, so a session outlives its token.
+
+This SDK doesn't sign tokens itself yet. The following script prints a token. Save it as `.local/sign-token.ts`:
+
+```ts
+import { createPrivateKey, createPublicKey, randomBytes, sign } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+
+const key = createPrivateKey(readFileSync('.local/connector-key.pem'));
+const keyId = createPublicKey(key).export({ format: 'der', type: 'spki' }).subarray(-32).toString('hex');
+
+function connectorToken(authority: string, vpc: string): string {
+  const iat = Math.floor(Date.now() / 1000);
+  const claims = { key: keyId, vpc, aud: authority.toLowerCase(), iat, exp: iat + 300, nonce: randomBytes(16).toString('base64url') };
+  const signed = `dck1.${Buffer.from(JSON.stringify(claims)).toString('base64url')}`;
+  return `${signed}.${sign(null, Buffer.from(signed), key).toString('base64url')}`;
+}
+
+const { MASQUE_AUTHORITY: authority, MASQUE_VPC: vpc } = process.env;
+if (!authority || !vpc) throw new Error('Set MASQUE_AUTHORITY and MASQUE_VPC');
+console.log(connectorToken(authority, vpc));
+```
+
+Set `MASQUE_AUTHORITY`, `MASQUE_VPC` and `MASQUE_CREDENTIAL_FILE=./.local/token` in `.env`, then sign a token and run an example within five minutes:
+
+```sh
+(umask 077; node --env-file=.env .local/sign-token.ts > .local/token)
+task example:probe
+```
+
+The examples reread the token file on every connection attempt, so a reconnection more than five minutes later is refused with an expired token. Sign a new token into the file to let it through. In an application, sign a new token for every attempt with a `CallbackSource` that calls the script's `connectorToken` function:
+
+```ts
+const source = new CallbackSource(() => connectorToken(authority, vpc));
+```
+
+The gateway refuses a token with 401 when it is malformed, expired, signed for another gateway or VPC, or signed with a key the gateway doesn't know yet. It refuses with 403 when the key is authorized only for another VPC.
+
+## Get a grant from the cell (operators only)
+
+This section is for operators of a cell. Its steps run inside the cell's cluster, and customers can't run them. Customers get access through [Connect](#get-access-through-connect) instead.
+
 ### Get a credential
 
-Today an operator issues credentials with the grant authority, inside its pod. The VPC needs a ledger first (once per VPC and cell); see galactic's [`docs/edge/masque-authority.md`](https://github.com/datum-cloud/galactic/blob/main/docs/edge/masque-authority.md).
+An operator issues credentials with the grant authority, inside its pod. The VPC needs a ledger first (once per VPC and cell); see galactic's [`docs/edge/masque-authority.md`](https://github.com/datum-cloud/galactic/blob/main/docs/edge/masque-authority.md).
 
 ```sh
 (
@@ -91,6 +228,20 @@ kubectl --context <cell-context> -n masque-system get secret masque-provider-tls
 ```
 
 Set `MASQUE_CA_FILE=./.local/masque-ca.crt` in `.env` or pass it as `--ca ./.local/masque-ca.crt`. The client uses the CA to verify the server. Set `MASQUE_SERVER_NAME` to `masque-provider.masque-system.svc` when the provider presents a certificate for that name. A provider using a public CA and a certificate for the authority's hostname can use the defaults.
+
+### Reach the provider through a port-forward
+
+A `kubectl port-forward` to the provider carries TCP only. HTTP/3 runs over UDP, so through a port-forward the examples can use HTTP/2 only. Forward the provider's port 8443, dial the local end, and select HTTP/2:
+
+```sh
+kubectl --context <cell-context> -n masque-system port-forward deploy/masque-provider 8443:8443
+```
+
+```sh
+task example:probe -- --endpoint 127.0.0.1:8443 --transport h2
+```
+
+Without `--transport h2`, the probe also tries HTTP/3 on its own, and that attempt fails through a port-forward. For the tunnel example, set `MASQUE_ENDPOINT=127.0.0.1:8443` and `MASQUE_TRANSPORT=h2` in `.env`.
 
 ## Exit codes
 

@@ -96,6 +96,36 @@ describe('provider', { skip: noProvider }, () => {
     );
   });
 
+  test('config reports the settings the client was created with', async () => {
+    const backoff = { initial: 50, max: 400 };
+    const ca = Buffer.from(provider.caPem);
+    const c = connect(provider, undefined, { backoff, rootCAs: ca });
+    // Changing the caller's objects after construction changes nothing.
+    backoff.initial = 1;
+    backoff.max = 2;
+    ca.fill(0);
+    const want = new Uint8Array(Buffer.from(provider.caPem));
+    const first = c.client.config;
+    assert.deepEqual(first.backoff, { initial: 50, max: 400 });
+    assert.deepEqual(first.rootCAs, want);
+    // Nor can the reported configuration be changed through what it returns.
+    assert.ok(Object.isFrozen(first));
+    assert.ok(Object.isFrozen(first.backoff));
+    assert.throws(() => {
+      (first.backoff as { max: number }).max = 1;
+    }, TypeError);
+    assert.throws(() => {
+      (first as { vpc: string }).vpc = 'other/vpc';
+    }, TypeError);
+    (first.rootCAs as Uint8Array).fill(0);
+    const again = c.client.config;
+    assert.deepEqual(again.backoff, { initial: 50, max: 400 });
+    assert.deepEqual(again.rootCAs, want);
+    assert.equal(again.vpc, provider.vpc);
+    // The C library was given the same settings: the CA still verifies.
+    await c.rec.waitState('up');
+  });
+
   test('MASQUE-03: HTTP/2 only', async () => {
     const c = connect(provider, undefined, { http: 'h2' });
     const [up] = await c.rec.waitFor((e) => isForwarding(e.state));

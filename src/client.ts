@@ -103,8 +103,7 @@ export interface ClientEvents {
  * for the run to end; the device stays open.
  */
 export class Client extends EventEmitter<ClientEvents> {
-  /** The configuration the client was created with. */
-  readonly config: Readonly<Config>;
+  readonly #config: Readonly<Config>;
   readonly #handle: Handle;
   readonly #credential: CredentialSource;
   readonly #streams = new Set<ClientEventStream>();
@@ -117,9 +116,9 @@ export class Client extends EventEmitter<ClientEvents> {
     if (!(credential instanceof CredentialSource)) {
       throw new InvalidArgumentError('credential must be a CredentialSource');
     }
-    this.config = Object.freeze({ ...config });
+    this.#config = snapshot(config);
     this.#credential = credential;
-    const cfg = buildConfig(this.config);
+    const cfg = buildConfig(this.#config);
     const out = [null];
     let cb: bigint | undefined;
     try {
@@ -152,6 +151,16 @@ export class Client extends EventEmitter<ClientEvents> {
       });
       throw e;
     }
+  }
+
+  /**
+   * The configuration the client was created with, frozen. Changing the
+   * object passed to the constructor does not change it. Byte `rootCAs`
+   * cannot be frozen, so each read returns a fresh copy of them.
+   */
+  get config(): Readonly<Config> {
+    const ca = this.#config.rootCAs;
+    return ca instanceof Uint8Array ? Object.freeze({ ...this.#config, rootCAs: new Uint8Array(ca) }) : this.#config;
   }
 
   // Lifecycle.
@@ -486,8 +495,20 @@ export class Client extends EventEmitter<ClientEvents> {
 
   [inspect.custom](): string {
     if (this.closed) return 'Client(closed)';
-    return `Client(${this.config.vpc} via ${this.config.authority}: ${this.state})`;
+    return `Client(${this.#config.vpc} via ${this.#config.authority}: ${this.state})`;
   }
+}
+
+/**
+ * A frozen copy of `config` that shares nothing mutable with it, so what
+ * the client reports stays what it gave the C library. Byte `rootCAs` are
+ * copied and kept private; the `config` getter hands out copies of them.
+ */
+function snapshot(config: Config): Readonly<Config> {
+  const copy = { ...config };
+  if (copy.backoff) copy.backoff = Object.freeze({ ...copy.backoff });
+  if (copy.rootCAs instanceof Uint8Array) copy.rootCAs = new Uint8Array(copy.rootCAs);
+  return Object.freeze(copy);
 }
 
 // Waits for a run that has not ended. Aborting `signal` drops the waiter

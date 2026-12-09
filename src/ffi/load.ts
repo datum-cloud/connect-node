@@ -115,15 +115,44 @@ export function loadLibrary<T>(bind: (lib: LibraryHandle) => T, abi: number = AB
       lib?.unload();
     }
   }
-  const glibc = glibcVersion();
-  const packaged = platformPackage();
-  const hints = [
-    'set DATUM_CONNECT_LIBRARY to the path of libdatum_connect',
+  throw new LibraryError(
+    loadFailureMessage(tried, {
+      platform: process.platform,
+      arch: process.arch,
+      packaged: platformPackage(),
+      glibc: glibcVersion(),
+    }),
+  );
+}
+
+/** What {@link loadFailureMessage} needs to know about the process. */
+export interface LoadContext {
+  platform: NodeJS.Platform;
+  arch: string;
+  /** The platform package for this process, if one is built for it. */
+  packaged?: string;
+  /** The glibc version, on glibc Linux. */
+  glibc?: string;
+}
+
+/**
+ * The message of the error raised when no candidate loads. It names each
+ * candidate tried and every way to supply the library: an install whose
+ * platform package was skipped, such as a pack whose platform packages
+ * aren't on npm, otherwise fails with no hint of what is missing.
+ */
+export function loadFailureMessage(tried: readonly string[], context: LoadContext): string {
+  const { platform, arch, packaged, glibc } = context;
+  const ways = [
+    'set DATUM_CONNECT_LIBRARY to the path of the library file',
     packaged
-      ? `or install ${packaged}`
-      : `no package of the library exists for ${process.platform}-${process.arch} yet`,
+      ? `install the native package ${packaged}, from npm or its tarball`
+      : `install a native package (none is built for ${platform}-${arch} yet)`,
+    `put ${libraryFileName(platform)} on the system library path`,
   ];
+  const numbered = ways.map((way, i) => `(${i + 1}) ${way}`).join('; ');
+  let message = `cannot load libdatum_connect (${tried.join('; ')}). Supply it one of these ways: ${numbered}.`;
   if (glibc && glibc.localeCompare(GLIBC_FLOOR, 'en', { numeric: true }) < 0)
-    hints.push(`the released library needs glibc ${GLIBC_FLOOR} or later, not ${glibc}`);
-  throw new LibraryError(`cannot load libdatum_connect (${tried.join('; ')}): ${hints.join(', ')}`);
+    message += ` The released library needs glibc ${GLIBC_FLOOR} or later, not ${glibc}.`;
+  return message;
 }

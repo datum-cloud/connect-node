@@ -161,3 +161,51 @@ Prefix.fromBytes(Buffer.alloc(17));
 } finally {
   rmSync(consumer, { recursive: true, force: true });
 }
+
+// The SDK tarball alone, with its platform package unavailable, as it is
+// while the platform packages aren't on npm. npm skips a missing optional
+// dependency without a word, so the install succeeds; the first load must
+// then raise an error that lists every way to supply the library. The
+// package scope points at a closed local port, so the result doesn't
+// depend on what the registry holds.
+const alone = mkdtempSync(join(tmpdir(), 'datum-connect-alone-'));
+try {
+  writeFileSync(
+    join(alone, 'package.json'),
+    JSON.stringify({
+      name: 'package-alone',
+      private: true,
+      type: 'module',
+      dependencies: { [manifest.name]: tarball(stem) },
+    }),
+  );
+  const scope = manifest.name.split('/')[0];
+  writeFileSync(join(alone, '.npmrc'), `${scope}:registry=http://127.0.0.1:9/\nfetch-retries=0\n`);
+  process.stdout.write(npm(['install', '--no-audit', '--no-fund', '--include=optional'], alone));
+  assert.ok(existsSync(join(alone, 'node_modules', manifest.name, 'package.json')), 'the SDK did not install');
+  assert.ok(!existsSync(join(alone, 'node_modules', packageName)), `${packageName} installed without its tarball`);
+
+  const env = { ...process.env };
+  delete env.DATUM_CONNECT_LIBRARY;
+  const probe = `import * as sdk from ${JSON.stringify(manifest.name)};
+try {
+  console.log(JSON.stringify({ loaded: sdk.sdkVersion() }));
+} catch (e) {
+  console.log(JSON.stringify({ name: e?.constructor?.name, library: e instanceof sdk.LibraryError, message: e?.message }));
+}`;
+  const result = JSON.parse(
+    execFileSync(values.node ?? process.execPath, ['--input-type=module', '-e', probe], {
+      cwd: alone,
+      env,
+      encoding: 'utf8',
+    }),
+  ) as { loaded?: string; name?: string; library?: boolean; message?: string };
+  assert.equal(result.loaded, undefined, 'the library loaded with no platform package installed');
+  assert.ok(result.library, `expected LibraryError, got ${result.name}: ${result.message}`);
+  const message = result.message ?? '';
+  for (const way of ['DATUM_CONNECT_LIBRARY', packageName, target.file])
+    assert.ok(message.includes(way), `the load error doesn't name ${way}: ${message}`);
+  console.log(`SDK alone: ${message}`);
+} finally {
+  rmSync(alone, { recursive: true, force: true });
+}

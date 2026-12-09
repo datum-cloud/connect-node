@@ -50,6 +50,11 @@ const EVENT_GRACE_MS = 1000;
 // Clients with a run in progress, so none is collected mid-run.
 const running = new Set<Client>();
 
+/** Internal: the number of {@link Client.wait} calls waiting on the current run. */
+export const pendingWaiters = Symbol('pending waiters');
+
+type Waiter = (error: ConnectError | undefined) => void;
+
 interface Run {
   readonly device: Device;
   ended: boolean;
@@ -60,6 +65,9 @@ interface Run {
   onFinalEvent?: (event: Event) => void;
   readonly outcome: Promise<ConnectError | undefined>;
   resolve: (error: ConnectError | undefined) => void;
+  // The wait() calls in progress. The run's end settles each one; an abort
+  // removes its own, so a canceled wait holds nothing until the run ends.
+  readonly waiters: Set<Waiter>;
 }
 
 /** Options for {@link Client.run} and {@link Client.wait}. */
@@ -163,7 +171,16 @@ export class Client extends EventEmitter<ClientEvents> {
     const outcome = new Promise<ConnectError | undefined>((r) => {
       resolve = r;
     });
-    const run: Run = { device, ended: false, finishing: false, fast: false, timer: undefined, outcome, resolve };
+    const run: Run = {
+      device,
+      ended: false,
+      finishing: false,
+      fast: false,
+      timer: undefined,
+      outcome,
+      resolve,
+      waiters: new Set(),
+    };
     const d = device[attachDevice](run);
     try {
       check(call('datum_connect_client_start', p, d));
@@ -197,8 +214,14 @@ export class Client extends EventEmitter<ClientEvents> {
       this.#handle.ptr; // a closed client throws that
       throw new NotRunningError('the client never started');
     }
-    const error = await abortable(run.outcome, options.signal);
+    options.signal?.throwIfAborted();
+    const error = run.ended ? await run.outcome : await waitFor(run, options.signal);
     if (error) throw error;
+  }
+
+  /** Internal: the number of {@link wait} calls waiting on the current run. */
+  get [pendingWaiters](): number {
+    return this.#run?.waiters.size ?? 0;
   }
 
   /**
@@ -393,7 +416,10 @@ export class Client extends EventEmitter<ClientEvents> {
     this.#endStreams();
     run.ended = true;
     running.delete(this);
-    run.resolve(final?.error ?? error);
+    const outcome = final?.error ?? error;
+    run.resolve(outcome);
+    for (const waiter of run.waiters) waiter(outcome);
+    run.waiters.clear();
   }
 
   #waitFinalEvent(run: Run, error: ConnectError | undefined): Promise<Event | undefined> {
@@ -464,21 +490,22 @@ export class Client extends EventEmitter<ClientEvents> {
   }
 }
 
-function abortable<T>(p: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-  if (!signal) return p;
-  signal.throwIfAborted();
-  return new Promise<T>((resolve, reject) => {
-    const abort = addAbortListener(signal, () => reject(signal.reason));
-    p.then(
-      (v) => {
-        abort[Symbol.dispose]();
-        resolve(v);
-      },
-      (e: unknown) => {
-        abort[Symbol.dispose]();
-        reject(e);
-      },
-    );
+// Waits for a run that has not ended. Aborting `signal` drops the waiter
+// and its abort listener at once, and rejects with the signal's reason.
+function waitFor(run: Run, signal: AbortSignal | undefined): Promise<ConnectError | undefined> {
+  return new Promise((resolve, reject) => {
+    let abort: Disposable | undefined;
+    const waiter: Waiter = (error) => {
+      abort?.[Symbol.dispose]();
+      resolve(error);
+    };
+    run.waiters.add(waiter);
+    if (signal) {
+      abort = addAbortListener(signal, () => {
+        run.waiters.delete(waiter);
+        reject(signal.reason);
+      });
+    }
   });
 }
 

@@ -66,6 +66,24 @@ The table lists the planned package targets and native API capabilities. Release
 
 Use the SDK from one JavaScript thread per process, either the main thread or one worker. Packet callbacks run on that thread and can stall a native runtime worker, so keep the callbacks brief. The packet device is suitable for diagnostic probes and low-volume packet I/O.
 
+### Optional dependencies
+
+Install with optional dependencies enabled. koffi ships its prebuilt addon as a per-platform optional package, such as `@koromix/koffi-linux-arm64`. With `npm install --omit=optional`, `npm ci --omit=optional`, or `omit=optional` in `.npmrc` or `NPM_CONFIG_OMIT`, npm skips that package. koffi's install script then tries to compile the addon from source and fails with "CMake does not seem to be available" unless CMake and a C++ toolchain are installed.
+
+If your install must omit optional dependencies, add koffi's package for your platform as a direct dependency. Use the exact version of the `koffi` dependency in this package's `package.json`, 3.4.1 at the time of writing:
+
+```sh
+npm install --omit=optional @koromix/koffi-linux-arm64@3.4.1
+```
+
+The native library is separate from koffi's addon. Omitting optional dependencies also skips this package's platform package, so supply `libdatum_connect` another way:
+
+- set `DATUM_CONNECT_LIBRARY` to the library's path;
+- install the native tarball from `task pack` next to the SDK tarball; or
+- install the library on the system library path as `libdatum_connect.so.2`, `libdatum_connect.dylib`, or `datum_connect.dll`.
+
+Each of these still needs koffi's prebuilt package, or CMake and a C++ toolchain to build koffi's addon.
+
 ## Join a VPC on Linux
 
 This example uses the `MASQUE_*` settings from the probe setup. It applies each forwarding network to the TUN device, stops after 60 seconds, waits for the run outcome, and closes the client before the device. Run it with `CAP_NET_ADMIN` and access to `/dev/net/tun`.

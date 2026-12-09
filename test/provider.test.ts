@@ -9,10 +9,12 @@
 // Scenario IDs refer to the Datum Connect SDK contract.
 
 import assert from 'node:assert/strict';
+import { getEventListeners } from 'node:events';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
+import { pendingWaiters } from '../src/client.ts';
 import {
   AlreadyRunningError,
   CallbackSource,
@@ -207,6 +209,35 @@ describe('provider', { skip: noProvider }, () => {
     } finally {
       process.off('warning', onWarning);
     }
+  });
+
+  test('an aborted wait() is released while the run goes on', async () => {
+    const c = connect(provider);
+    const [, seen] = await c.rec.waitState('up');
+    const baseline = c.client[pendingWaiters];
+    const independentAbort = new AbortController();
+    const independent = c.client.wait({ signal: independentAbort.signal });
+    assert.equal(c.client[pendingWaiters], baseline + 1);
+
+    for (let i = 0; i < 200; i++) {
+      const ac = new AbortController();
+      const reason = new Error(`caller ${i}`);
+      const waiting = c.client.wait({ signal: ac.signal });
+      assert.equal(c.client[pendingWaiters], baseline + 2);
+      ac.abort(reason);
+      await assert.rejects(waiting, (e) => e === reason);
+      assert.equal(c.client[pendingWaiters], baseline + 1);
+      assert.equal(getEventListeners(ac.signal, 'abort').length, 0);
+    }
+    // The run was never interrupted.
+    assert.equal(c.client.state, 'up');
+    assert.ok(!c.rec.events.slice(seen).some((e) => e.state !== 'up'));
+
+    await provider.cmd({ cmd: 'rotate_token', token: 'someone-else' });
+    await provider.cmd({ cmd: 'end_session' });
+    await assert.rejects(independent, (e) => e instanceof RevokedError && e.terminal);
+    assert.equal(c.client[pendingWaiters], 0);
+    assert.equal(getEventListeners(independentAbort.signal, 'abort').length, 0);
   });
 
   test('CORE-18 DEV-03: stop while up', async () => {

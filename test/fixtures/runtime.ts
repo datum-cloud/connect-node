@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import {
   Client,
   type Config,
+  contractVersion,
   disableLogging,
   type Event,
   GrantSource,
@@ -79,6 +80,21 @@ const scenarios: Record<string, () => Promise<void>> = {
     } finally {
       koffi.unregister = unregister;
     }
+  },
+
+  // Windows: the library stays mapped when every other reference to it is
+  // freed, as Node.js frees koffi's while it exits.
+  async 'library-pinned'() {
+    assert.ok(contractVersion());
+    const kernel32 = koffi.load('kernel32.dll');
+    const getModuleHandle = kernel32.func('void * __stdcall GetModuleHandleW(const char16_t *name)');
+    const freeLibrary = kernel32.func('int __stdcall FreeLibrary(void *module)');
+    const module = getModuleHandle('datum_connect.dll');
+    assert.ok(module, 'the library is not loaded');
+    for (let i = 0; i < 64; i++) freeLibrary(module);
+    assert.ok(getModuleHandle('datum_connect.dll'), 'the library was unloaded');
+    assert.ok(contractVersion());
+    console.log('ok');
   },
 
   // A blocked main thread delays callbacks; it never breaks the client.

@@ -61,6 +61,33 @@ function fromPlatformPackage(): string | undefined {
 }
 
 /**
+ * Keeps the library mapped until the process ends. Its runtime threads
+ * outlive every call, and Node.js finalizes koffi's library objects while
+ * it exits, so an unpinned library could be unmapped under them. Windows
+ * unmaps a DLL on its last FreeLibrary; Linux and macOS keep a library
+ * loaded while its thread-local destructors are pending, as this one's are.
+ */
+function pinLibrary(lib: LibraryHandle): void {
+  if (process.platform !== 'win32') return;
+  const GET_MODULE_HANDLE_EX_FLAG_PIN = 0x1;
+  const GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS = 0x4;
+  const kernel32 = koffi.load('kernel32.dll');
+  try {
+    const getModuleHandleEx = kernel32.func(
+      'int __stdcall GetModuleHandleExW(uint32_t flags, uintptr_t address, _Out_ void **module)',
+    );
+    const ok = getModuleHandleEx(
+      GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+      lib.symbol('datum_connect_abi_version'),
+      [null],
+    ) as number;
+    if (!ok) throw new Error('cannot pin the library in memory');
+  } finally {
+    kernel32.unload();
+  }
+}
+
+/**
  * Opens the library, checks that its ABI is `abi`, and binds its symbols.
  * The caller caches the bindings once a candidate passes every check.
  */
@@ -81,6 +108,7 @@ export function loadLibrary<T>(bind: (lib: LibraryHandle) => T, abi: number = AB
       lib = koffi.load(path);
       const found = lib.func('uint32_t datum_connect_abi_version()')() as number;
       if (found !== abi) throw new Error(`C ABI version ${found}; this package needs ${abi}`);
+      pinLibrary(lib);
       return bind(lib);
     } catch (e) {
       tried.push(`${path}: ${e instanceof Error ? e.message : String(e)}`);

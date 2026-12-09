@@ -51,6 +51,14 @@ test('a failed logger install releases its callback and allows retry', async () 
   assert.match(r.stdout, /^ok$/m);
 });
 
+test('the library stays loaded until the process exits', {
+  skip: process.platform !== 'win32' && 'Windows only',
+}, async () => {
+  const r = await scenario(undefined, 'library-pinned');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /^ok$/m);
+});
+
 describe('runtime', { skip: noProvider }, () => {
   let provider: Provider;
   beforeEach(async () => {

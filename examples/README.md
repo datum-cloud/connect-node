@@ -170,7 +170,14 @@ const keyId = createPublicKey(key).export({ format: 'der', type: 'spki' }).subar
 
 function connectorToken(authority: string, vpc: string): string {
   const iat = Math.floor(Date.now() / 1000);
-  const claims = { key: keyId, vpc, aud: authority.toLowerCase(), iat, exp: iat + 300, nonce: randomBytes(16).toString('base64url') };
+  const claims = {
+    key: keyId,
+    vpc,
+    aud: authority.toLowerCase(),
+    iat,
+    exp: iat + 300,
+    nonce: randomBytes(16).toString('base64url'),
+  };
   const signed = `dck1.${Buffer.from(JSON.stringify(claims)).toString('base64url')}`;
   return `${signed}.${sign(null, Buffer.from(signed), key).toString('base64url')}`;
 }

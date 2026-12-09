@@ -32,7 +32,7 @@ cp .env.example .env
 task example:probe
 ```
 
-The probe sends ICMPv6 Echo Requests through a `PacketDevice` over HTTP/3 and HTTP/2. It needs a target that replies to ICMPv6. It creates no interface and requires no elevated privileges. To configure a TUN interface and run a command through the VPC on Linux, use [the tunnel example](https://github.com/datum-cloud/connect-node/blob/main/examples/tunnel.ts) with `CAP_NET_ADMIN` and access to `/dev/net/tun`.
+The probe sends ICMPv6 Echo Requests through a `PacketDevice` over HTTP/3 and HTTP/2. It needs a target that replies to ICMPv6, inside the routes the provider assigns. It creates no interface and requires no elevated privileges. To configure a TUN interface and run a command through the VPC on Linux, use [the tunnel example](https://github.com/datum-cloud/connect-node/blob/main/examples/tunnel.ts) with `CAP_NET_ADMIN` and access to `/dev/net/tun`.
 
 ### Test the compiled package
 

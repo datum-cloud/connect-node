@@ -34,9 +34,9 @@ In a container, the tunnel needs `--cap-add NET_ADMIN --device /dev/net/tun`, an
 
 The tunnel example creates the TUN interface `masque0` and routes the VPC's destinations through it, so while it runs any process on the host reaches gVPC workloads directly. If you supply a command after `--`, the tunnel sends the direct child `SIGTERM` when it shuts down, allows two seconds to exit, then sends `SIGKILL` and waits up to two more seconds.
 
-The probe opens one session per transport, one after the other. The provider can refuse a connector's new session with a 503 until it has released the previous one. The probe waits up to 90 seconds per transport. Pass `--transport h2` to probe one transport on its own. The probe handles direct ICMPv6 Echo Replies without IPv6 extension headers. [ICMPv6 Echo Reply format](https://www.rfc-editor.org/rfc/rfc4443.html#section-4.2)
+The probe opens one session per transport, one after the other. The provider can refuse a connector's new session with a 503 until it has released the previous one. The probe waits up to 90 seconds per transport. Pass `--transport h2` to probe one transport on its own. The target must be inside the routes the provider assigns. The client drops a packet to any other address without sending it and counts it only in `stats.dropped`, so the probe checks the target against the routes once the tunnel is up, and exits 2 with an error naming the address and the routes before it sends anything. The probe handles direct ICMPv6 Echo Replies without IPv6 extension headers. [ICMPv6 Echo Reply format](https://www.rfc-editor.org/rfc/rfc4443.html#section-4.2)
 
-`test/examples.test.ts` exercises both programs against connect-rust's test provider and checks the tunnel in a user and network namespace (`unshare -Urn`). The test provider reflects packets with swapped addresses. The tests verify the probe forwards requests on both transports and excludes the reflected requests from its reply count. A separate packet fixture tests valid Echo Replies.
+`test/examples.test.ts` exercises both programs against connect-rust's test provider and checks the tunnel in a user and network namespace (`unshare -Urn`). The test provider reflects packets with swapped addresses. The tests verify the probe forwards requests on both transports, excludes the reflected requests from its reply count, and refuses a target outside the assigned routes without sending. A separate packet fixture tests valid Echo Replies.
 
 ## Configure
 
@@ -55,7 +55,7 @@ Connection settings can come from the environment. Run either example with `--he
 | `--h3-retry`        | `MASQUE_H3_RETRY`        | For an automatic transport session, wait this long after falling back to HTTP/2 before moving back to HTTP/3, such as `30s` (default) or `2m`. Negative disables the retry |
 | `--log-level`       | `MASQUE_LOG_LEVEL`       | `error`, `warn`, `info` (default), `debug` or `trace`                                                                                                                      |
 | `--tun`             | `MASQUE_TUN`             | TUN interface name, default `masque0` (tunnel only)                                                                                                                        |
-| `--to`              | `MASQUE_PROBE_TO`        | Unscoped IPv6 address in hexadecimal notation (probe only)                                                                                                                 |
+| `--to`              | `MASQUE_PROBE_TO`        | Unscoped IPv6 address in hexadecimal notation, inside the routes the provider assigns (probe only)                                                                         |
 | `--count`           |                          | Requests per transport, from 1 to 65536. Defaults to 5 (probe only)                                                                                                        |
 | `--interval`        |                          | Seconds between requests. Defaults to 0.2 (probe only)                                                                                                                     |
 | `--connect-within`  |                          | Seconds to wait for each tunnel. Defaults to 90 (probe only)                                                                                                               |
@@ -94,13 +94,13 @@ Set `MASQUE_CA_FILE=./.local/masque-ca.crt` in `.env` or pass it as `--ca ./.loc
 
 ## Exit codes
 
-| Code  | probe                                        | tunnel                                                       |
-| ----- | -------------------------------------------- | ------------------------------------------------------------ |
-| 0     | Every transport tried got at least one reply | Stopped by a signal, or the command after `--` succeeded     |
-| 1     | A transport got no reply, or never came up   | The TUN or network setup failed                              |
-| 2     | Bad flags or configuration                   | Bad flags or configuration                                   |
-| 3     |                                              | The provider refused the credential, even after rereading it |
-| 4     |                                              | Another session took over the connector                      |
-| 5     |                                              | The provider doesn't support the SDK's contract version      |
-| 127   |                                              | The command after `--` could not be started                  |
-| other |                                              | The exit status of the command after `--`                    |
+| Code  | probe                                                               | tunnel                                                       |
+| ----- | ------------------------------------------------------------------- | ------------------------------------------------------------ |
+| 0     | Every transport tried got at least one reply                        | Stopped by a signal, or the command after `--` succeeded     |
+| 1     | A transport got no reply, or never came up                          | The TUN or network setup failed                              |
+| 2     | Bad flags or configuration, or a target outside the assigned routes | Bad flags or configuration                                   |
+| 3     |                                                                     | The provider refused the credential, even after rereading it |
+| 4     |                                                                     | Another session took over the connector                      |
+| 5     |                                                                     | The provider doesn't support the SDK's contract version      |
+| 127   |                                                                     | The command after `--` could not be started                  |
+| other |                                                                     | The exit status of the command after `--`                    |

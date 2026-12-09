@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, type TestContext, test } from 'node:test';
 import { echoReplySequence, echoRequest, ipv6Bytes } from '../examples/icmpv6.ts';
+import { addressBytes, inPrefix, outsideRoutes } from '../examples/routes.ts';
 import { noProvider, Provider, providerBinary } from './helpers.ts';
 
 const ROOT = join(import.meta.dirname, '..');
@@ -22,6 +23,8 @@ const EXAMPLES = join(ROOT, 'examples');
 // Inside the provider's routes, so the client forwards it; the provider
 // echoes every packet back with the addresses swapped.
 const TARGET = '2001:db8:ff::9';
+// Outside the provider's routes, so the client would drop it.
+const OUTSIDE = '2001:db8:ee::9';
 
 interface Result {
   status: number;
@@ -100,6 +103,17 @@ describe('probe', { skip: noProvider }, () => {
     assert.deepEqual((await provider.cmd({ cmd: 'admitted' })).admitted, ['h2']);
     assert.equal((await provider.cmd({ cmd: 'received' })).received, 1);
   });
+
+  test('refuses a target outside the assigned routes before sending', async (t) => {
+    const r = await runExample(
+      'probe.ts',
+      ['--to', OUTSIDE, '--count', '1', '--transport', 'h2'],
+      providerEnv(provider, t),
+    );
+    assert.equal(r.status, 2, out(r));
+    assert.match(r.stderr, /2001:db8:ee::9 is outside the assigned routes \(2001:db8:ff::\/48\)/);
+    assert.equal((await provider.cmd({ cmd: 'received' })).received, 0);
+  });
 });
 
 test('encodes an ICMPv6 Echo Request and accepts only a matching Echo Reply', () => {
@@ -129,6 +143,37 @@ test('encodes an ICMPv6 Echo Request and accepts only a matching Echo Reply', ()
   assert.equal(echoReplySequence(badChecksum, target, assigned, identifier), undefined);
   assert.equal(ipv6Bytes('::ffff:192.0.2.1'), undefined);
   assert.equal(ipv6Bytes('fe80::1%eth0'), undefined);
+});
+
+test('checks a probe target against the assigned routes', () => {
+  const v6 = [
+    { address: '2001:db8:ff::', length: 48 },
+    { address: '2001:db8:1::', length: 61 },
+  ];
+  assert.equal(outsideRoutes('2001:db8:ff::9', v6), undefined);
+  assert.equal(outsideRoutes('2001:db8:1:7::1', v6), undefined);
+  assert.equal(
+    outsideRoutes('2001:db8:1:8::1', v6),
+    '2001:db8:1:8::1 is outside the assigned routes (2001:db8:ff::/48, 2001:db8:1::/61), so the client would drop every packet to it',
+  );
+  assert.match(outsideRoutes('2001:db8:ee::9', []) ?? '', /\(none\)/);
+
+  assert.ok(inPrefix('192.0.2.200', { address: '192.0.2.128', length: 25 }));
+  assert.ok(!inPrefix('192.0.2.1', { address: '192.0.2.128', length: 25 }));
+  assert.ok(inPrefix('198.51.100.7', { address: '0.0.0.0', length: 0 }));
+  assert.ok(inPrefix('2001:db8::1', { address: '::', length: 0 }));
+  assert.ok(inPrefix('2001:db8::1', { address: '2001:db8::1', length: 128 }));
+  assert.ok(!inPrefix('2001:db8::2', { address: '2001:db8::1', length: 128 }));
+  // Different families never match, even a mapped IPv4 address.
+  assert.ok(!inPrefix('192.0.2.1', { address: '::', length: 0 }));
+  assert.ok(!inPrefix('::ffff:192.0.2.1', { address: '192.0.2.0', length: 24 }));
+  assert.ok(inPrefix('::ffff:192.0.2.1', { address: '::ffff:c000:200', length: 120 }));
+  assert.ok(!inPrefix('2001:db8::1', { address: '2001:db8::', length: 129 }));
+  assert.ok(!inPrefix('not an address', { address: '::', length: 0 }));
+
+  assert.deepEqual(addressBytes('192.0.2.1'), Buffer.from([192, 0, 2, 1]));
+  assert.deepEqual(addressBytes('2001:db8::c000:201'), addressBytes('2001:db8::192.0.2.1'));
+  assert.equal(addressBytes('fe80::1%eth0'), undefined);
 });
 
 describe('bad configuration exits 2', () => {

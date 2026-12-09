@@ -64,6 +64,7 @@ export {
   type Backoff,
   type Config,
   Event,
+  type HttpMode,
   INNER_MTU,
   isForwarding,
   isTerminal,
@@ -73,13 +74,12 @@ export {
   State,
   type Stats,
   type Transport,
-  type TransportMode,
 } from './model.ts';
 
 /** This package's version. */
 export const version = '0.1.0';
 
-/** The contract version the SDK meets, such as `"0.1"`. The client sends it with every request. */
+/** The contract version the SDK meets, such as `"0.2"`. The client sends it with every request. */
 export function contractVersion(): string {
   return String(call('datum_connect_contract_version') ?? '');
 }

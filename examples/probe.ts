@@ -26,11 +26,11 @@ import {
   type CredentialSource,
   disableLogging,
   type Event,
+  type HttpMode,
   InvalidConfigError,
   isForwarding,
   isTerminal,
   PacketDevice,
-  type TransportMode,
 } from '@datum-cloud/connect';
 import { EXIT_CONFIG, initLogging, type Log, parseFlags, SHARED_HELP, settings, UsageError } from './common.ts';
 import { echoReplySequence, echoRequest, ipv6Bytes } from './icmpv6.ts';
@@ -100,10 +100,10 @@ async function main(): Promise<number> {
   }
 
   try {
-    const modes: TransportMode[] = s.config.transport === 'auto' ? ['h3', 'h2'] : [s.config.transport ?? 'h3'];
+    const modes: HttpMode[] = s.config.http === 'auto' ? ['h3', 'h2'] : [s.config.http ?? 'h3'];
     let ok = true;
     for (const mode of modes) {
-      const got = await probe({ ...s.config, transport: mode }, s.credential, opts, log);
+      const got = await probe({ ...s.config, http: mode }, s.credential, opts, log);
       console.log(`${mode}: ${got}/${opts.count} replies from ${opts.toText}`);
       ok &&= got > 0;
     }
@@ -144,20 +144,20 @@ async function probe(config: Config, credential: CredentialSource, opts: Options
     for await (const ev of client.events({ signal: AbortSignal.timeout(opts.connectWithin) })) {
       last = ev;
       if (isTerminal(ev.state)) break;
-      if (ev.error) log.info(`${config.transport}: ${ev}`);
+      if (ev.error) log.info(`${config.http}: ${ev}`);
       if (isForwarding(ev.state)) {
         up = ev;
         break;
       }
     }
     if (!up?.network) {
-      log.error(`${config.transport}: not up within ${opts.connectWithin / 1000}s: ${last ?? 'no event'}`);
+      log.error(`${config.http}: not up within ${opts.connectWithin / 1000}s: ${last ?? 'no event'}`);
       return 0;
     }
     console.log(String(up));
     assigned = ipv6Bytes(up.network.address);
     if (!assigned) {
-      log.error(`${config.transport}: expected an unscoped IPv6 assignment, got ${up.network.address}`);
+      log.error(`${config.http}: expected an unscoped IPv6 assignment, got ${up.network.address}`);
       return 0;
     }
     for (let sequence = 0; sequence < opts.count; sequence++) {
@@ -168,7 +168,7 @@ async function probe(config: Config, credential: CredentialSource, opts: Options
     // Give the last replies a moment.
     const deadline = Date.now() + 2000;
     while (replies.size < opts.count && Date.now() < deadline) await sleep(20);
-    log.info(`${config.transport}: ${JSON.stringify(client.stats)}`);
+    log.info(`${config.http}: ${JSON.stringify(client.stats)}`);
     return replies.size;
   } finally {
     try {

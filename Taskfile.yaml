@@ -81,7 +81,9 @@ tasks:
       - npm run pack:staged -- --out dist-pack --library "$DATUM_CONNECT_LIBRARY" --notice "$DATUM_CONNECT_NOTICE"
 
   test:pack:
-    desc: Test the staged tarballs in a clean consumer project
+    desc: Test the staged tarballs in a clean consumer project, with a packet exchange through the test provider
+    env:
+      DATUM_CONNECT_TESTPROVIDER: "{{.TESTPROVIDER}}"
     cmds:
       - npm run test:pack -- dist-pack
 

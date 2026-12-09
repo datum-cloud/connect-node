@@ -26,12 +26,12 @@ jobs:
           - platform: linux-x64-gnu
             os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
-            file: libdatum_connect.so.1
+            file: libdatum_connect.so.2
             ext: tar.gz
           - platform: linux-arm64-gnu
             os: ubuntu-22.04-arm
             target: aarch64-unknown-linux-gnu
-            file: libdatum_connect.so.1
+            file: libdatum_connect.so.2
             ext: tar.gz
           - platform: darwin-arm64
             os: macos-latest
@@ -44,7 +44,7 @@ jobs:
             file: datum_connect.dll
             ext: zip
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
@@ -98,6 +98,25 @@ jobs:
             tar -xzf "$archive" -C datum-native
           fi
           echo "DATUM_NATIVE_DIR=$RUNNER_TEMP/datum-native/$base" >> "$GITHUB_ENV"
+
+      # The tarball check exchanges a packet with the test provider, which
+      # must come from the same commit as the library. It is not a release
+      # asset, so it is built here from the verified commit.
+      - name: Build the test provider at the release commit
+        env:
+          RUST_COMMIT: ${{ inputs.connect_rust_commit }}
+        run: |
+          src="$RUNNER_TEMP/connect-rust"
+          git init -q "$src"
+          git -C "$src" fetch -q --depth 1 https://github.com/datum-cloud/connect-rust.git "$RUST_COMMIT"
+          git -C "$src" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$src" rev-parse HEAD)" = "$RUST_COMMIT"
+          cd "$src"
+          rustup toolchain install --no-self-update
+          cargo build --locked -p datum-connect-conformance --bin testprovider
+          exe=""
+          if [ "$RUNNER_OS" = Windows ]; then exe=.exe; fi
+          echo "DATUM_CONNECT_TESTPROVIDER=$src/target/debug/testprovider$exe" >> "$GITHUB_ENV"
 
       - name: Stage and test the npm tarballs
         env:

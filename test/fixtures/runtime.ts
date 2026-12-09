@@ -102,6 +102,33 @@ const scenarios: Record<string, () => Promise<void>> = {
     console.log('ok');
   },
 
+  // One packet each way, then a full shutdown. Nothing calls process.exit:
+  // the process ends only if closing released everything that kept it alive.
+  async exchange() {
+    const echoes: Buffer[] = [];
+    const dev = new PacketDevice((p) => echoes.push(p));
+    const client = new Client(config, new StaticSource(String(hello.token)));
+    client.start(dev);
+    const e = await up(client);
+    const pkt = packet(String(e.network?.address));
+    dev.send(pkt);
+    const deadline = Date.now() + 10_000;
+    while (echoes.length < 1 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+    const [echo] = echoes;
+    assert.ok(echo, 'no echo from the test provider');
+    // The provider echoes the packet with its addresses swapped.
+    assert.equal(echo.length, pkt.length);
+    assert.deepEqual(echo.subarray(8, 24), pkt.subarray(24, 40));
+    assert.deepEqual(echo.subarray(24, 40), pkt.subarray(8, 24));
+    assert.deepEqual(echo.subarray(40), pkt.subarray(40));
+    const stats = client.stats;
+    assert.equal(stats.packetsOut, 1);
+    assert.equal(stats.packetsIn, 1);
+    await client.close();
+    dev.close();
+    console.log('ok');
+  },
+
   // With one runtime thread, every call that waits still completes: none of
   // them may run on the main thread while a callback needs it.
   async 'one-worker-thread'() {

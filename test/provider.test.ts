@@ -97,7 +97,7 @@ describe('provider', { skip: noProvider }, () => {
   });
 
   test('MASQUE-03: HTTP/2 only', async () => {
-    const c = connect(provider, undefined, { transport: 'h2' });
+    const c = connect(provider, undefined, { http: 'h2' });
     const [up] = await c.rec.waitFor((e) => isForwarding(e.state));
     assert.equal(up.path?.transport, 'h2');
     await c.client.close();

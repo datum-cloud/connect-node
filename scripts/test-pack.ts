@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { execFile, execFileSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { parseArgs } from 'node:util';
+import { parseArgs, promisify } from 'node:util';
+import { Provider, providerBinary } from '../test/helpers.ts';
 import { manifest, npm, optionalDependencies, packageTarget, ROOT } from './package-target.ts';
 
 const { positionals, values } = parseArgs({
@@ -20,6 +21,9 @@ const { positionals, values } = parseArgs({
 const [dir] = positionals;
 if (!dir || positionals.length !== 1)
   throw new Error('usage: npm run test:pack -- DIR [--node PATH] [--sdk-version VERSION]');
+if (!providerBinary || !existsSync(providerBinary)) {
+  throw new Error('set DATUM_CONNECT_TESTPROVIDER to the test provider built from the native library revision');
+}
 
 const target = packageTarget();
 const packageName = `${manifest.name}-${target.suffix}`;
@@ -61,7 +65,7 @@ try {
 const version = sdk.sdkVersion();
 assert.ok(version.length > 0);
 if (${expectedVersion}) assert.equal(version, ${expectedVersion});
-assert.equal(sdk.contractVersion(), '0.1');
+assert.equal(sdk.contractVersion(), '0.2');
 console.log(process.version, version, sdk.contractVersion());`;
   const run = (args: string[]) =>
     execFileSync(values.node ?? process.execPath, args, { cwd: consumer, env, stdio: 'inherit' });
@@ -72,6 +76,38 @@ console.log(process.version, version, sdk.contractVersion());`;
     '-e',
     `const assert = require('node:assert/strict'); const sdk = require(${name}); ${check}`,
   ]);
+
+  // The runtime fixture's exchange scenario, with the SDK and native library
+  // resolved from the installed packages: a client brings the tunnel up to
+  // the test provider, exchanges one packet, and closes with its device. The
+  // process must then exit by itself, before the deadline.
+  copyFileSync(join(ROOT, 'test', 'fixtures', 'runtime.ts'), join(consumer, 'runtime.ts'));
+  const node = values.node ?? process.execPath;
+  const typescript = execFileSync(node, ['-p', 'process.features.typescript'], { encoding: 'utf8' }).trim();
+  const strip = typescript === 'strip' || typescript === 'transform' ? [] : ['--experimental-strip-types'];
+  const provider = await Provider.start();
+  try {
+    const hello = JSON.stringify({
+      authority: provider.authority,
+      vpc: provider.vpc,
+      port: provider.port,
+      token: provider.token,
+      ca_pem: provider.caPem,
+    });
+    const { stdout } = await promisify(execFile)(node, [...strip, 'runtime.ts', 'exchange'], {
+      cwd: consumer,
+      env: { ...env, DATUM_CONNECT_TEST_HELLO: hello },
+      timeout: 60_000,
+      killSignal: 'SIGKILL',
+    }).catch((e: { killed?: boolean; signal?: string; code?: number; stdout?: string; stderr?: string }) => {
+      const status = e.killed ? 'timed out' : `exited with ${e.signal ?? e.code}`;
+      throw new Error(`the packet exchange ${status}:\n${e.stdout ?? ''}${e.stderr ?? ''}`);
+    });
+    assert.match(stdout, /^ok$/m);
+    console.log('packet exchange and shutdown: ok');
+  } finally {
+    await provider.close();
+  }
 
   writeFileSync(
     join(consumer, 'consumer.ts'),

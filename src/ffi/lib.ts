@@ -114,7 +114,7 @@ export const SIGNATURES = [
   'int32_t datum_connect_config_set_endpoint(datum_connect_config *config, const uint8_t *s, size_t len)',
   'int32_t datum_connect_config_set_server_name(datum_connect_config *config, const uint8_t *s, size_t len)',
   'int32_t datum_connect_config_set_root_ca_pem(datum_connect_config *config, const uint8_t *pem, size_t len)',
-  'int32_t datum_connect_config_set_transport(datum_connect_config *config, uint32_t mode)',
+  'int32_t datum_connect_config_set_http(datum_connect_config *config, uint32_t mode)',
   'int32_t datum_connect_config_set_h3_retry_ms(datum_connect_config *config, uint64_t ms)',
   'int32_t datum_connect_config_set_dial_timeout_ms(datum_connect_config *config, uint64_t ms)',
   'int32_t datum_connect_config_set_backoff_ms(datum_connect_config *config, uint64_t initial_ms, uint64_t max_ms)',

@@ -25,10 +25,9 @@ export function addressBytes(address: string): Buffer | undefined {
   let text = address;
   const colon = text.lastIndexOf(':');
   if (text.includes('.')) {
-    const v4 = text.slice(colon + 1).split('.').map(Number);
-    const hi = ((v4[0] ?? 0) << 8) | (v4[1] ?? 0);
-    const lo = ((v4[2] ?? 0) << 8) | (v4[3] ?? 0);
-    text = `${text.slice(0, colon + 1)}${hi.toString(16)}:${lo.toString(16)}`;
+    const v4 = addressBytes(text.slice(colon + 1));
+    if (v4?.length !== 4) return undefined;
+    text = `${text.slice(0, colon + 1)}${v4.readUInt16BE(0).toString(16)}:${v4.readUInt16BE(2).toString(16)}`;
   }
   const [head, tail] = text.split('::');
   const left = head ? head.split(':') : [];
